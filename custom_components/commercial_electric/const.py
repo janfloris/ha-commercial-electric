@@ -63,4 +63,4 @@ CONF_EMAIL = "email"
 CONF_PASSWORD = "password"
 
 # Supported platforms
-PLATFORMS = ["switch"]
+PLATFORMS = ["switch", "sensor"]
