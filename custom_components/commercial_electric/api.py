@@ -17,6 +17,10 @@ from .const import (
     API_SESSION_INVALID,
     ENDPOINT_LOGIN,
     ENDPOINT_REFRESH_TOKEN,
+    ENDPOINT_HOMES,
+    ENDPOINT_DEVICES,
+    ENDPOINT_MQTT_CONFIG,
+    CLIENT_VERSION,
 )
 
 from .exceptions import (
@@ -25,6 +29,7 @@ from .exceptions import (
     SessionInvalidError,
     CloudAPIError,
     ConnectionError,
+    DeviceUnavailableError,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -294,6 +299,180 @@ class CommercialElectricAPI:
             _LOGGER.debug(
                 "Authentication tokens refreshed"
             )
+
+
+    def get_homes(self) -> list[dict]:
+        """Retrieve all homes associated with the account."""
+
+        data = self._request(
+            "POST",
+            ENDPOINT_HOMES,
+            headers={
+                "appId": APP_ID,
+                "suuid": "",
+            },
+            json={
+                "offset": 0,
+                "pageSize": 100,
+            },
+        )
+
+        homes = data.get("homes")
+
+        if not isinstance(homes, list):
+            raise CloudAPIError(
+                "Invalid home list received"
+            )
+
+        _LOGGER.debug(
+            "Discovered %d homes", len(homes)
+        )
+
+        return homes
+
+    def get_devices(
+        self,
+        home_id,
+        suuid: str = "",
+    ) -> list[dict]:
+        """Retrieve all devices belonging to a home."""
+
+        data = self._request(
+            "GET",
+            ENDPOINT_DEVICES,
+            headers={
+                "appId": APP_ID,
+                "suuid": str(suuid or ""),
+            },
+            params={
+                "homeId": home_id,
+            },
+        )
+
+        devices = data.get("dev")
+
+        if not isinstance(devices, list):
+            raise CloudAPIError(
+                "Invalid device list received"
+            )
+
+        _LOGGER.debug(
+            "Discovered %d devices in home %s",
+            len(devices),
+            home_id,
+        )
+
+        return devices
+
+    def discover_devices(self) -> list[dict]:
+        """Discover devices across all accessible homes."""
+
+        discovered = {}
+
+        for home in self.get_homes():
+
+            home_id = home.get("homeId")
+
+            if not home_id:
+                continue
+
+            devices = self.get_devices(
+                home_id,
+                home.get("belongUserUuid", ""),
+            )
+
+            for device in devices:
+
+                dev_id = device.get("devId")
+
+                if not dev_id:
+                    continue
+
+                discovered[dev_id] = {
+                    **device,
+                    "homeId": home_id,
+                    "homeName": home.get("name", ""),
+                }
+
+        _LOGGER.debug(
+            "Discovered %d unique devices",
+            len(discovered),
+        )
+
+        return list(discovered.values())
+
+    def discover_switches(self) -> list[dict]:
+        """Discover devices supporting ON/OFF control."""
+
+        switches = []
+
+        for device in self.discover_devices():
+
+            attributes = device.get("attr") or {}
+
+            if "OnOff" in attributes:
+                switches.append(device)
+
+        _LOGGER.debug(
+            "Discovered %d switchable devices",
+            len(switches),
+        )
+
+        return switches
+
+    def get_device(self, device_id: str) -> dict:
+        """Retrieve the latest information for a device."""
+
+        for device in self.discover_devices():
+
+            if device.get("devId") == device_id:
+                return device
+
+        raise DeviceUnavailableError(
+            f"Device {device_id} was not found"
+        )
+
+
+    @property
+    def mqtt_password(self) -> str:
+        """Return the MQTT authentication password."""
+
+        if not self._mqtt_password:
+            raise AuthenticationError(
+                "MQTT credentials are unavailable"
+            )
+
+        return self._mqtt_password
+
+    @property
+    def mqtt_client_id(self) -> str:
+        """Return the MQTT client identifier."""
+
+        if not self._user_id:
+            raise AuthenticationError(
+                "Client is not authenticated"
+            )
+
+        return f"app-{self._user_id}"
+
+    def get_mqtt_config(self) -> dict:
+        """Retrieve the MQTT broker configuration."""
+
+        data = self._request(
+            "GET",
+            ENDPOINT_MQTT_CONFIG,
+            params={
+                "clientId": self.mqtt_client_id,
+                "version": CLIENT_VERSION,
+            },
+        )
+
+        if not data.get("mqttServerUrl"):
+            raise CloudAPIError(
+                "MQTT server URL is missing"
+            )
+
+        return data
 
     def close(self):
         """Close the cloud API client."""
