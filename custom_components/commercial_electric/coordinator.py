@@ -2,6 +2,7 @@
 """Data update coordinator for Commercial Electric."""
 
 import logging
+import asyncio
 
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
@@ -19,6 +20,8 @@ from .const import (
     DOMAIN,
     UPDATE_INTERVAL,
     ATTR_ON_OFF,
+    STATE_ON,
+    STATE_OFF,
 )
 
 from .exceptions import (
@@ -121,12 +124,13 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
 
             self.mqtt_client.turn_off(device)
 
+
     async def async_set_device_state(
         self,
         device_id: str,
         turn_on: bool,
     ):
-        """Change a device state and refresh coordinator data."""
+        """Change a device state and synchronize coordinator data."""
 
         device = self.get_device(device_id)
 
@@ -134,6 +138,8 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
             raise DeviceUnavailableError(
                 "Device is offline"
             )
+
+        expected_state = STATE_ON if turn_on else STATE_OFF
 
         try:
 
@@ -151,4 +157,70 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
 
             raise
 
+        # Update the cached state after successful MQTT acknowledgement.
+        updated_data = dict(self.data or {})
+
+        updated_device = dict(
+            updated_data.get(device_id, device)
+        )
+
+        updated_attributes = dict(
+            updated_device.get("attr") or {}
+        )
+
+        updated_attributes[ATTR_ON_OFF] = str(expected_state)
+
+        updated_device["attr"] = updated_attributes
+
+        updated_data[device_id] = updated_device
+
+        self.async_set_updated_data(updated_data)
+
+        # Allow the cloud service time to synchronize.
+        for attempt in range(5):
+
+            await asyncio.sleep(2)
+
+            try:
+
+                current_device = (
+                    await self.hass.async_add_executor_job(
+                        self.api.get_device,
+                        device_id,
+                    )
+                )
+
+            except CommercialElectricError as error:
+
+                _LOGGER.debug(
+                    "State verification failed: %s",
+                    error,
+                )
+
+                continue
+
+            attributes = current_device.get("attr") or {}
+
+            actual_state = attributes.get(ATTR_ON_OFF)
+
+            if str(actual_state) == str(expected_state):
+
+                updated_data = dict(self.data or {})
+
+                updated_data[device_id] = current_device
+
+                self.async_set_updated_data(updated_data)
+
+                _LOGGER.debug(
+                    "Device state confirmed after %d attempts",
+                    attempt + 1,
+                )
+
+                return
+
+        _LOGGER.warning(
+            "Cloud did not confirm the requested device state"
+        )
+
         await self.async_request_refresh()
+
