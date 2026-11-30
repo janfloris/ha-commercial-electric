@@ -57,3 +57,10 @@ API_SESSION_INVALID = 21025
 
 # State polling
 UPDATE_INTERVAL = timedelta(seconds=30)
+
+# Home Assistant configuration
+CONF_EMAIL = "email"
+CONF_PASSWORD = "password"
+
+# Supported platforms
+PLATFORMS = ["switch"]
