@@ -1,0 +1,40 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+
+# Credentials and sensitive information
+.env
+.env.*
+!.env.example
+secrets.yaml
+credentials.json
+tokens.json
+*.pem
+*.key
+
+# Home Assistant
+.storage/
+home-assistant.log*
+home-assistant_v2.db*
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
