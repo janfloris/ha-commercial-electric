@@ -5,6 +5,7 @@ import json
 import logging
 import ssl
 import threading
+import secrets
 
 from urllib.parse import urlsplit
 
@@ -18,9 +19,20 @@ from .const import (
     MQTT_QOS,
     MQTT_CONNECT_TIMEOUT,
     MQTT_TOPIC_CLIENT,
+    MQTT_REQUEST_TIMEOUT,
+    METHOD_GET_ATTRIBUTES,
+    METHOD_SET_ATTRIBUTES,
+    ATTR_ON_OFF,
+    STATE_ON,
+    STATE_OFF,
+    API_SUCCESS,
 )
 
-from .exceptions import MQTTConnectionError
+from .exceptions import (
+    MQTTConnectionError,
+    MQTTRequestError,
+    MQTTTimeoutError,
+)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +56,9 @@ class CommercialElectricMQTT:
         self._lock = threading.RLock()
 
         self._message_callback = None
+
+        self._pending_requests = {}
+        self._pending_lock = threading.Lock()        
 
     @property
     def is_connected(self) -> bool:
@@ -190,6 +205,7 @@ class CommercialElectricMQTT:
 
         self._connected.clear()
         self._subscribed.clear()
+        self._fail_pending_requests()        
 
         if reason_code.is_failure:
 
@@ -215,6 +231,7 @@ class CommercialElectricMQTT:
             "MQTT connection attempt failed"
         )
 
+
     def _on_message(
         self,
         client,
@@ -224,41 +241,54 @@ class CommercialElectricMQTT:
         """Handle incoming MQTT messages."""
 
         try:
-
             data = json.loads(
                 message.payload.decode("utf-8")
             )
 
         except (ValueError, UnicodeDecodeError):
-
             _LOGGER.warning(
                 "Invalid MQTT message received"
             )
-
             return
 
         if not isinstance(data, dict):
             return
 
+        method = data.get("method")
+        seq = str(data.get("seq", ""))
+
         _LOGGER.debug(
             "MQTT message received: %s",
-            data.get("method"),
+            method,
         )
+
+        with self._pending_lock:
+
+            request = self._pending_requests.get(seq)
+
+            if (
+                request is not None
+                and method == request["expected_method"]
+                and data.get("service") == "device"
+                and message.topic == request["expected_topic"]
+            ):
+
+                request["response"] = data
+                request["event"].set()
 
         if self._message_callback:
 
             try:
-
                 self._message_callback(
                     message.topic,
                     data,
                 )
 
             except Exception:
-
                 _LOGGER.exception(
                     "MQTT message callback failed"
                 )
+
 
     def connect(self):
         """Connect to the MQTT broker."""
@@ -359,7 +389,7 @@ class CommercialElectricMQTT:
     def disconnect(self):
         """Disconnect and release MQTT resources."""
 
-        with self._lock:
+        with self._lock:            
 
             if self._client is not None:
 
@@ -376,6 +406,8 @@ class CommercialElectricMQTT:
             self._subscribed.clear()
             self._connection_finished.clear()
 
+        self._fail_pending_requests()            
+
     def reconnect(self):
         """Rebuild the connection using current credentials."""
 
@@ -384,7 +416,216 @@ class CommercialElectricMQTT:
             self.disconnect()
             self.connect()
 
+    def _fail_pending_requests(self):
+        """Release requests interrupted by disconnection."""
+
+        with self._pending_lock:
+
+            for request in self._pending_requests.values():
+
+                if not request["event"].is_set():
+
+                    request["error"] = MQTTConnectionError(
+                        "MQTT disconnected during request"
+                    )
+
+                    request["event"].set()
+
+
+    def send_request(
+        self,
+        device: dict,
+        method: str,
+        attributes: dict | None = None,
+        timeout: int = MQTT_REQUEST_TIMEOUT,
+    ) -> dict:
+        """Send a device request and wait for its response."""
+
+        dev_id = device.get("devId")
+
+        if not dev_id:
+            raise MQTTRequestError(
+                "Device ID is missing"
+            )
+
+        if not method.endswith("Req"):
+            raise MQTTRequestError(
+                "Invalid request method"
+            )
+
+        parent_id = device.get("parentId") or dev_id
+
+        expected_method = method[:-3] + "Resp"
+
+        topic = (
+            f"{MQTT_TOPIC_CLIENT}/{parent_id}"
+            f"/device/{method}"
+        )
+
+        expected_topic = (
+            f"{MQTT_TOPIC_CLIENT}/{self._api.user_id}"
+            f"/device/{expected_method}"
+        )
+
+        payload = {
+            "devId": dev_id,
+        }
+
+        if attributes is not None:
+            payload["attr"] = attributes
+
+        request = {
+            "event": threading.Event(),
+            "response": None,
+            "error": None,
+            "expected_method": expected_method,
+            "expected_topic": expected_topic,
+        }
+
+        with self._lock:
+
+            if not self.is_connected:
+                raise MQTTConnectionError(
+                    "MQTT is not connected"
+                )
+
+            client = self._client
+
+            with self._pending_lock:
+
+                while True:
+
+                    seq = f"{secrets.randbelow(10**9):09d}"
+
+                    if seq not in self._pending_requests:
+                        break
+
+                self._pending_requests[seq] = request
+
+        message = {
+            "service": "device",
+            "method": method,
+            "seq": seq,
+            "srcAddr": f"0.{self._api.user_id}",
+            "payload": payload,
+        }
+
+        try:
+
+            _LOGGER.debug(
+                "Sending MQTT request: %s",
+                method,
+            )
+
+            result = client.publish(
+                topic,
+                json.dumps(
+                    message,
+                    separators=(",", ":"),
+                ),
+                qos=MQTT_QOS,
+                retain=False,
+            )
+
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                raise MQTTRequestError(
+                    f"MQTT publish failed: {result.rc}"
+                )
+
+            try:
+                result.wait_for_publish(timeout=5)
+
+            except (RuntimeError, ValueError) as error:
+                raise MQTTRequestError(
+                    "Unable to publish MQTT request"
+                ) from error
+
+            if not result.is_published():
+                raise MQTTTimeoutError(
+                    "MQTT publish was not acknowledged"
+                )
+
+            if not request["event"].wait(timeout):
+                raise MQTTTimeoutError(
+                    f"No response received for {method}"
+                )
+
+            if request["error"] is not None:
+                raise request["error"]
+
+            response = request["response"]
+
+            if not isinstance(response, dict):
+                raise MQTTRequestError(
+                    "Invalid MQTT response"
+                )
+
+            ack = response.get("ack") or {}
+            code = ack.get("code")
+
+            if str(code) != str(API_SUCCESS):
+                raise MQTTRequestError(
+                    f"Device returned ACK code {code}"
+                )
+
+            _LOGGER.debug(
+                "MQTT request successful: %s",
+                method,
+            )
+
+            return response
+
+        finally:
+
+            with self._pending_lock:
+                self._pending_requests.pop(seq, None)
+
+    def get_attributes(
+        self,
+        device: dict,
+    ) -> dict:
+        """Request device attributes."""
+
+        return self.send_request(
+            device,
+            METHOD_GET_ATTRIBUTES,
+        )
+
+    def set_attributes(
+        self,
+        device: dict,
+        attributes: dict,
+    ) -> dict:
+        """Set device attributes."""
+
+        return self.send_request(
+            device,
+            METHOD_SET_ATTRIBUTES,
+            attributes=attributes,
+        )
+
+    def turn_on(self, device: dict):
+        """Turn a device on."""
+
+        return self.set_attributes(
+            device,
+            {
+                ATTR_ON_OFF: STATE_ON,
+            },
+        )
+
+    def turn_off(self, device: dict):
+        """Turn a device off."""
+
+        return self.set_attributes(
+            device,
+            {
+                ATTR_ON_OFF: STATE_OFF,
+            },
+        )
+    
     def close(self):
         """Close the MQTT client."""
 
         self.disconnect()
+
