@@ -1,15 +1,16 @@
-
 {
     "domain": "commercial_electric",
     "name": "Commercial Electric",
-    "version": "0.1.0",
+    "codeowners": ["@janfloris"],
     "config_flow": true,
+    "dependencies": [],
+    "documentation": "https://github.com/janfloris/ha-commercial-electric",
     "integration_type": "hub",
     "iot_class": "cloud_polling",
-    "dependencies": [],
+    "issue_tracker": "https://github.com/janfloris/ha-commercial-electric/issues",
     "requirements": [
         "requests==2.34.2",
         "paho-mqtt==2.1.0"
     ],
-    "codeowners": []
+    "version": "0.1.0"
 }
