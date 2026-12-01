@@ -129,7 +129,19 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
 
                 devices = self.api.discover_devices()
 
-            self._ensure_mqtt()
+            # A temporary MQTT failure should not prevent HTTP monitoring.
+            try:
+                self._ensure_mqtt()
+
+            except MQTTAuthenticationError:
+                # Authentication failures must not be silently ignored.
+                raise
+
+            except MQTTConnectionError:
+                _LOGGER.warning(
+                    "MQTT temporarily unavailable; "
+                    "continuing with HTTP device monitoring"
+                )
 
             return devices
 
