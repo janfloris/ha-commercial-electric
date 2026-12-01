@@ -402,9 +402,8 @@ class CommercialElectricAPI:
             )
 
         _LOGGER.debug(
-            "Discovered %d devices in home %s",
+            "Discovered %d devices",
             len(devices),
-            home_id,
         )
 
         return devices
@@ -474,7 +473,7 @@ class CommercialElectricAPI:
                 return device
 
         raise DeviceUnavailableError(
-            f"Device {device_id} was not found"
+            "Requested device was not found"
         )
 
 

@@ -64,3 +64,7 @@ CONF_PASSWORD = "password"
 
 # Supported platforms
 PLATFORMS = ["switch", "sensor"]
+
+MQTT_ALLOWED_HOSTS = frozenset({
+    "azuremqtt.arnoo.com",
+})

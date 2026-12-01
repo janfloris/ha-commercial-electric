@@ -26,6 +26,9 @@ from .const import (
     STATE_ON,
     STATE_OFF,
     API_SUCCESS,
+    MQTT_ALLOWED_HOSTS,
+    MQTT_WEBSOCKET_PATH,
+    MQTT_KEEPALIVE,
 )
 
 from .exceptions import (
@@ -328,24 +331,52 @@ class CommercialElectricMQTT:
 
             config = self._api.get_mqtt_config()
 
-            server = config["mqttServerUrl"]
+            server = config.get("mqttServerUrl")
 
-            if "://" not in server:
-                server = f"wss://{server}"
-
-            parsed = urlsplit(server)
-
-            if (
-                parsed.scheme != "wss"
-                or not parsed.hostname
-            ):
-
+            if not isinstance(server, str) or not server.strip():
                 raise MQTTConnectionError(
                     "Invalid MQTT broker URL"
                 )
 
-            host = parsed.hostname
-            port = parsed.port or 443
+            server = server.strip()
+
+            if "://" not in server:
+                server = f"wss://{server}"
+
+            try:
+                parsed = urlsplit(server)
+                host = parsed.hostname
+                port = parsed.port
+
+            except ValueError:
+                raise MQTTConnectionError(
+                    "Malformed MQTT broker URL"
+                ) from None
+
+            if (
+                parsed.scheme != "wss"
+                or not host
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise MQTTConnectionError(
+                    "Invalid MQTT broker URL"
+                )
+
+            if host not in MQTT_ALLOWED_HOSTS:
+                raise MQTTConnectionError(
+                    "Untrusted MQTT broker hostname"
+                )
+
+            if port is None:
+                port = 443
+
+            if not 1 <= port <= 65535:
+                raise MQTTConnectionError(
+                    "Invalid MQTT broker port"
+                )
 
             self._client = self._create_client()
 
@@ -582,8 +613,19 @@ class CommercialElectricMQTT:
                     "Invalid MQTT response"
                 )
 
-            ack = response.get("ack") or {}
+            ack = response.get("ack")
+
+            if not isinstance(ack, dict):
+                raise MQTTRequestError(
+                    "Invalid MQTT acknowledgement"
+                )
+
             code = ack.get("code")
+
+            if not isinstance(code, (int, str)):
+                raise MQTTRequestError(
+                    "Invalid MQTT acknowledgement code"
+                )
 
             if str(code) != str(API_SUCCESS):
                 raise MQTTRequestError(
