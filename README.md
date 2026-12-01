@@ -4,6 +4,7 @@ An unofficial custom integration for controlling and monitoring Commercial Elect
 
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
 ![IoT class](https://img.shields.io/badge/IoT%20class-cloud%20polling-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ## Features
 
@@ -159,6 +160,11 @@ Automated testing and long-term reliability testing remain outstanding.
 ## Reporting issues
 
 When reporting a problem, include your Home Assistant version, integration version, plug model, steps to reproduce the issue and relevant sanitized logs or diagnostics.
+
+## License
+
+This project is licensed under the MIT License.
+See the [LICENSE](LICENSE) file for details.
 
 ## Disclaimer
 
