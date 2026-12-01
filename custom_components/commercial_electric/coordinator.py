@@ -93,13 +93,38 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
                 self._recover_connection()
 
     def _discover_devices(self):
+        """Discover devices and recover invalid cloud sessions."""
+
         with self._operation_lock:
+
+            # Check for rejected MQTT credentials before HTTP polling.
+            if (
+                self.mqtt_client.authentication_rejected
+                or not self.api.is_authenticated
+            ):
+                _LOGGER.warning(
+                    "Invalid cloud session detected; "
+                    "attempting automatic recovery"
+                )
+
+                self._recover_connection()
+
             try:
                 devices = self.api.discover_devices()
+
             except AuthenticationError:
+
+                _LOGGER.warning(
+                    "HTTP authentication failed; "
+                    "attempting automatic recovery"
+                )
+
                 self._recover_connection()
+
                 devices = self.api.discover_devices()
+
             self._ensure_mqtt()
+
             return devices
 
     def _get_current_device(self, device_id):
