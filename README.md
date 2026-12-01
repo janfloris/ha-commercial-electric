@@ -5,6 +5,7 @@ An unofficial custom integration for controlling and monitoring Commercial Elect
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
 ![IoT class](https://img.shields.io/badge/IoT%20class-cloud%20polling-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
 ## Features
 
@@ -171,3 +172,25 @@ See the [LICENSE](LICENSE) file for details.
 This is an independent, unofficial project and is not affiliated with, endorsed by or supported by Commercial Electric, The Home Depot, Leedarson or the SP1 cloud service operator. Product names and trademarks belong to their respective owners.
 
 The integration depends on an unofficial cloud protocol that may change without notice.
+
+### Installation via HACS (Recommended)
+
+1. Open HACS in Home Assistant.
+2. Click the three-dot menu in the top-right corner.
+3. Select **Custom repositories**.
+4. Enter the following repository URL:
+
+   https://github.com/janfloris/ha-commercial-electric
+
+5. Select **Integration** as the category.
+6. Click **Add**.
+7. Search for **Commercial Electric** in HACS.
+8. Select the integration and click **Download**.
+9. Restart Home Assistant.
+10. Navigate to **Settings → Devices & services**.
+11. Click **Add integration**.
+12. Search for **Commercial Electric**.
+13. Enter your existing SP1 account credentials.
+
+The integration will automatically discover supported devices
+associated with your account.
