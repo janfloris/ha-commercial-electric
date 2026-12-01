@@ -301,6 +301,17 @@ class CommercialElectricAPI:
             )
 
 
+    def recover_authentication(self):
+        """Refresh credentials, or log in if the session cannot be renewed."""
+        with self._lock:
+            if self.is_authenticated:
+                try:
+                    self.refresh_tokens()
+                    return
+                except (AuthenticationError, CloudAPIError):
+                    _LOGGER.debug("Token refresh failed; attempting fresh login")
+            self.login()
+
     def get_homes(self) -> list[dict]:
         """Retrieve all homes associated with the account."""
 

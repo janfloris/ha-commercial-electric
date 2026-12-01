@@ -3,6 +3,8 @@
 
 import logging
 import asyncio
+import threading
+import time
 
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
@@ -29,6 +31,7 @@ from .exceptions import (
     CommercialElectricError,
     DeviceUnavailableError,
     MQTTConnectionError,
+    MQTTAuthenticationError,
 )
 
 
@@ -56,6 +59,52 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
 
         self.api = api
         self.mqtt_client = mqtt_client
+        self._operation_lock = threading.RLock()
+        self._next_recovery = 0.0
+
+    def _recover_connection(self):
+        """Recover authentication and MQTT outside the event loop."""
+        if time.monotonic() < self._next_recovery:
+            raise MQTTConnectionError("Cloud recovery is cooling down")
+        self._next_recovery = time.monotonic() + 60
+        self.mqtt_client.disconnect()
+        self.api.recover_authentication()
+        try:
+            self.mqtt_client.connect()
+        except MQTTAuthenticationError:
+            # Refresh may not rotate the MQTT password.
+            self.api.login()
+            self.mqtt_client.reconnect()
+        self._next_recovery = 0.0
+        _LOGGER.info("Commercial Electric cloud connection recovered")
+
+    def _ensure_mqtt(self):
+        if self.mqtt_client.authentication_rejected:
+            self._recover_connection()
+        elif not self.mqtt_client.credentials_current:
+            try:
+                self.mqtt_client.reconnect()
+            except MQTTAuthenticationError:
+                self._recover_connection()
+        elif not self.mqtt_client.is_connected:
+            try:
+                self.mqtt_client.connect()
+            except MQTTAuthenticationError:
+                self._recover_connection()
+
+    def _discover_devices(self):
+        with self._operation_lock:
+            try:
+                devices = self.api.discover_devices()
+            except AuthenticationError:
+                self._recover_connection()
+                devices = self.api.discover_devices()
+            self._ensure_mqtt()
+            return devices
+
+    def _get_current_device(self, device_id):
+        with self._operation_lock:
+            return self.api.get_device(device_id)
 
     async def _async_update_data(self) -> dict:
         """Retrieve the latest device states."""
@@ -63,7 +112,7 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
         try:
 
             devices = await self.hass.async_add_executor_job(
-                self.api.discover_devices
+                self._discover_devices
             )
 
         except AuthenticationError as error:
@@ -112,17 +161,14 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
     ):
         """Execute a blocking device control operation."""
 
-        if not self.mqtt_client.is_connected:
-
-            self.mqtt_client.reconnect()
-
-        if turn_on:
-
-            self.mqtt_client.turn_on(device)
-
-        else:
-
-            self.mqtt_client.turn_off(device)
+        with self._operation_lock:
+            if not self.api.is_authenticated:
+                self._recover_connection()
+            self._ensure_mqtt()
+            if turn_on:
+                self.mqtt_client.turn_on(device)
+            else:
+                self.mqtt_client.turn_off(device)
 
 
     async def async_set_device_state(
@@ -185,7 +231,7 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
 
                 current_device = (
                     await self.hass.async_add_executor_job(
-                        self.api.get_device,
+                        self._get_current_device,
                         device_id,
                     )
                 )

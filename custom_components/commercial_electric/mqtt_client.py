@@ -30,6 +30,7 @@ from .const import (
 
 from .exceptions import (
     MQTTConnectionError,
+    MQTTAuthenticationError,
     MQTTRequestError,
     MQTTTimeoutError,
 )
@@ -52,6 +53,8 @@ class CommercialElectricMQTT:
         self._connection_finished = threading.Event()
 
         self._connection_error = None
+        self._auth_rejected = threading.Event()
+        self._credentials = None
 
         self._lock = threading.RLock()
 
@@ -67,6 +70,16 @@ class CommercialElectricMQTT:
         return (
             self._connected.is_set()
             and self._subscribed.is_set()
+        )
+
+    @property
+    def authentication_rejected(self):
+        return self._auth_rejected.is_set()
+
+    @property
+    def credentials_current(self):
+        return self._api.is_authenticated and self._credentials == (
+            self._api.user_id, self._api.mqtt_password
         )
 
     def set_message_callback(self, callback):
@@ -88,9 +101,9 @@ class CommercialElectricMQTT:
             reconnect_on_failure=True,
         )
 
+        self._credentials = (self._api.user_id, self._api.mqtt_password)
         client.username_pw_set(
-            username=self._api.user_id,
-            password=self._api.mqtt_password,
+            username=self._credentials[0], password=self._credentials[1]
         )
 
         client.tls_set_context(
@@ -136,6 +149,11 @@ class CommercialElectricMQTT:
                 "MQTT connection rejected: %s",
                 reason_code,
             )
+
+            if reason_code.value in (134, 135):
+                self._auth_rejected.set()
+                # Stop Paho retrying credentials the broker has rejected.
+                client.disconnect()
 
             self._connection_finished.set()
 
@@ -306,6 +324,7 @@ class CommercialElectricMQTT:
             self._connection_finished.clear()
 
             self._connection_error = None
+            self._auth_rejected.clear()
 
             config = self._api.get_mqtt_config()
 
@@ -359,6 +378,9 @@ class CommercialElectricMQTT:
                     raise MQTTConnectionError(
                         "MQTT connection timed out"
                     )
+
+                if self.authentication_rejected:
+                    raise MQTTAuthenticationError("MQTT credentials rejected")
 
                 if self._connection_error:
 

@@ -40,3 +40,7 @@ class MQTTTimeoutError(MQTTRequestError):
 
 class DeviceUnavailableError(CommercialElectricError):
     """The requested device is unavailable."""
+
+
+class MQTTAuthenticationError(MQTTConnectionError):
+    """The MQTT broker rejected authentication credentials."""
