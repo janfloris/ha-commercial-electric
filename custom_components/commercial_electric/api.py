@@ -110,12 +110,46 @@ class CommercialElectricAPI:
                     **kwargs,
                 )
 
-                if response.status_code != 200:
+                try:
+                    result = response.json()
+
+                except ValueError as error:
+
+                    if response.status_code == 401:
+                        raise AuthenticationError(
+                            "Cloud authentication rejected"
+                        ) from error
+
+                    if response.status_code != 200:
+                        raise CloudAPIError(
+                            f"HTTP status: {response.status_code}"
+                        ) from error
+
                     raise CloudAPIError(
-                        f"HTTP status: {response.status_code}"
+                        "Invalid JSON response"
+                    ) from error
+
+                if response.status_code != 200:
+
+                    api_code = (
+                        result.get("code")
+                        if isinstance(result, dict)
+                        else None
                     )
 
-                result = response.json()
+                    if api_code not in (
+                        API_TOKEN_EXPIRED,
+                        API_SESSION_INVALID,
+                    ):
+
+                        if response.status_code == 401:
+                            raise AuthenticationError(
+                                "Cloud authentication rejected"
+                            )
+
+                        raise CloudAPIError(
+                            f"HTTP status: {response.status_code}"
+        )
 
             except requests.exceptions.RequestException as error:
 

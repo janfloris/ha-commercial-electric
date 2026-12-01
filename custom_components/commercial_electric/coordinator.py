@@ -59,7 +59,13 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
 
         self.api = api
         self.mqtt_client = mqtt_client
+
+        # Protect blocking cloud operations.
         self._operation_lock = threading.RLock()
+
+        # Serialize asynchronous polling and switch operations.
+        self._async_operation_lock = asyncio.Lock()
+
         self._next_recovery = 0.0
 
     def _recover_connection(self):
@@ -134,29 +140,31 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self) -> dict:
         """Retrieve the latest device states."""
 
-        try:
+        async with self._async_operation_lock:
 
-            devices = await self.hass.async_add_executor_job(
-                self._discover_devices
-            )
+            try:
 
-        except AuthenticationError as error:
+                devices = await self.hass.async_add_executor_job(
+                    self._discover_devices
+                )
 
-            raise ConfigEntryAuthFailed(
-                "Commercial Electric authentication failed"
-            ) from error
+            except AuthenticationError as error:
 
-        except CommercialElectricError as error:
+                raise ConfigEntryAuthFailed(
+                    "Commercial Electric authentication failed"
+                ) from error
 
-            raise UpdateFailed(
-                f"Unable to retrieve devices: {error}"
-            ) from error
+            except CommercialElectricError as error:
 
-        return {
-            device["devId"]: device
-            for device in devices
-            if device.get("devId")
-        }
+                raise UpdateFailed(
+                    f"Unable to retrieve devices: {error}"
+                ) from error
+
+            return {
+                device["devId"]: device
+                for device in devices
+                if device.get("devId")
+            }
 
     def get_device(self, device_id: str) -> dict:
         """Return a device from the coordinator cache."""
@@ -201,7 +209,26 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
         device_id: str,
         turn_on: bool,
     ):
-        """Change a device state and synchronize coordinator data."""
+        """Serialize device control and state synchronization."""
+
+        async with self._async_operation_lock:
+
+            confirmed = await self._async_set_device_state_locked(
+                device_id,
+                turn_on,
+            )
+
+        # Request a refresh only after releasing the lock.
+        if not confirmed:
+            await self.async_request_refresh()
+
+
+    async def _async_set_device_state_locked(
+        self,
+        device_id: str,
+        turn_on: bool,
+    ) -> bool:
+        """Change device state while holding the async lock."""
 
         device = self.get_device(device_id)
 
@@ -287,11 +314,11 @@ class CommercialElectricCoordinator(DataUpdateCoordinator):
                     attempt + 1,
                 )
 
-                return
+                return True
 
         _LOGGER.warning(
             "Cloud did not confirm the requested device state"
         )
 
-        await self.async_request_refresh()
+        return False
 
