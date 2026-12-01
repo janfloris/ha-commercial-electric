@@ -1,6 +1,7 @@
 {
     "domain": "commercial_electric",
     "name": "Commercial Electric",
+    "categories": ["switch"],
     "codeowners": ["@janfloris"],
     "config_flow": true,
     "dependencies": [],
@@ -9,7 +10,7 @@
     "iot_class": "cloud_polling",
     "issue_tracker": "https://github.com/janfloris/ha-commercial-electric/issues",
     "requirements": [
-        "paho-mqtt==2.1.0"
+        "paho-mqtt>=2.1.0"
     ],
     "version": "0.1.0"
 }
