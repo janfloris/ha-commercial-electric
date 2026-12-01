@@ -26,10 +26,14 @@ from .const import (
     STATE_ON,
     STATE_OFF,
     API_SUCCESS,
+    MQTT_ALLOWED_HOSTS,
+    MQTT_WEBSOCKET_PATH,
+    MQTT_KEEPALIVE,
 )
 
 from .exceptions import (
     MQTTConnectionError,
+    MQTTAuthenticationError,
     MQTTRequestError,
     MQTTTimeoutError,
 )
@@ -52,6 +56,8 @@ class CommercialElectricMQTT:
         self._connection_finished = threading.Event()
 
         self._connection_error = None
+        self._auth_rejected = threading.Event()
+        self._credentials = None
 
         self._lock = threading.RLock()
 
@@ -67,6 +73,16 @@ class CommercialElectricMQTT:
         return (
             self._connected.is_set()
             and self._subscribed.is_set()
+        )
+
+    @property
+    def authentication_rejected(self):
+        return self._auth_rejected.is_set()
+
+    @property
+    def credentials_current(self):
+        return self._api.is_authenticated and self._credentials == (
+            self._api.user_id, self._api.mqtt_password
         )
 
     def set_message_callback(self, callback):
@@ -88,9 +104,9 @@ class CommercialElectricMQTT:
             reconnect_on_failure=True,
         )
 
+        self._credentials = (self._api.user_id, self._api.mqtt_password)
         client.username_pw_set(
-            username=self._api.user_id,
-            password=self._api.mqtt_password,
+            username=self._credentials[0], password=self._credentials[1]
         )
 
         client.tls_set_context(
@@ -136,6 +152,11 @@ class CommercialElectricMQTT:
                 "MQTT connection rejected: %s",
                 reason_code,
             )
+
+            if reason_code.value in (134, 135):
+                self._auth_rejected.set()
+                # Stop Paho retrying credentials the broker has rejected.
+                client.disconnect()
 
             self._connection_finished.set()
 
@@ -306,27 +327,56 @@ class CommercialElectricMQTT:
             self._connection_finished.clear()
 
             self._connection_error = None
+            self._auth_rejected.clear()
 
             config = self._api.get_mqtt_config()
 
-            server = config["mqttServerUrl"]
+            server = config.get("mqttServerUrl")
 
-            if "://" not in server:
-                server = f"wss://{server}"
-
-            parsed = urlsplit(server)
-
-            if (
-                parsed.scheme != "wss"
-                or not parsed.hostname
-            ):
-
+            if not isinstance(server, str) or not server.strip():
                 raise MQTTConnectionError(
                     "Invalid MQTT broker URL"
                 )
 
-            host = parsed.hostname
-            port = parsed.port or 443
+            server = server.strip()
+
+            if "://" not in server:
+                server = f"wss://{server}"
+
+            try:
+                parsed = urlsplit(server)
+                host = parsed.hostname
+                port = parsed.port
+
+            except ValueError:
+                raise MQTTConnectionError(
+                    "Malformed MQTT broker URL"
+                ) from None
+
+            if (
+                parsed.scheme != "wss"
+                or not host
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise MQTTConnectionError(
+                    "Invalid MQTT broker URL"
+                )
+
+            if host not in MQTT_ALLOWED_HOSTS:
+                raise MQTTConnectionError(
+                    "Untrusted MQTT broker hostname"
+                )
+
+            if port is None:
+                port = 443
+
+            if not 1 <= port <= 65535:
+                raise MQTTConnectionError(
+                    "Invalid MQTT broker port"
+                )
 
             self._client = self._create_client()
 
@@ -359,6 +409,9 @@ class CommercialElectricMQTT:
                     raise MQTTConnectionError(
                         "MQTT connection timed out"
                     )
+
+                if self.authentication_rejected:
+                    raise MQTTAuthenticationError("MQTT credentials rejected")
 
                 if self._connection_error:
 
@@ -560,8 +613,19 @@ class CommercialElectricMQTT:
                     "Invalid MQTT response"
                 )
 
-            ack = response.get("ack") or {}
+            ack = response.get("ack")
+
+            if not isinstance(ack, dict):
+                raise MQTTRequestError(
+                    "Invalid MQTT acknowledgement"
+                )
+
             code = ack.get("code")
+
+            if not isinstance(code, (int, str)):
+                raise MQTTRequestError(
+                    "Invalid MQTT acknowledgement code"
+                )
 
             if str(code) != str(API_SUCCESS):
                 raise MQTTRequestError(

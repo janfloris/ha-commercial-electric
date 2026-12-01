@@ -1,0 +1,33 @@
+
+{
+    "config": {
+        "step": {
+            "user": {
+                "title": "Commercial Electric",
+                "description": "Enter your SP1 account credentials to connect your Commercial Electric smart devices.",
+                "data": {
+                    "email": "Email address",
+                    "password": "Password"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Reauthenticate Commercial Electric",
+                "description": "Your Commercial Electric authentication session is no longer valid. Please enter your account credentials again.",
+                "data": {
+                    "email": "Email address",
+                    "password": "Password"
+                }
+            }
+        },
+        "error": {
+            "cannot_connect": "Unable to connect to the Commercial Electric cloud service.",
+            "invalid_auth": "Invalid account credentials.",
+            "unknown": "An unexpected error occurred."
+        },
+        "abort": {
+            "already_configured": "This account is already configured.",
+            "reauth_successful": "Reauthentication was successful.",
+            "wrong_account": "Please use the account originally configured for this integration."
+        }
+    }
+}

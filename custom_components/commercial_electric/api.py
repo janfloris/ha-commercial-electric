@@ -110,12 +110,46 @@ class CommercialElectricAPI:
                     **kwargs,
                 )
 
-                if response.status_code != 200:
+                try:
+                    result = response.json()
+
+                except ValueError as error:
+
+                    if response.status_code == 401:
+                        raise AuthenticationError(
+                            "Cloud authentication rejected"
+                        ) from error
+
+                    if response.status_code != 200:
+                        raise CloudAPIError(
+                            f"HTTP status: {response.status_code}"
+                        ) from error
+
                     raise CloudAPIError(
-                        f"HTTP status: {response.status_code}"
+                        "Invalid JSON response"
+                    ) from error
+
+                if response.status_code != 200:
+
+                    api_code = (
+                        result.get("code")
+                        if isinstance(result, dict)
+                        else None
                     )
 
-                result = response.json()
+                    if api_code not in (
+                        API_TOKEN_EXPIRED,
+                        API_SESSION_INVALID,
+                    ):
+
+                        if response.status_code == 401:
+                            raise AuthenticationError(
+                                "Cloud authentication rejected"
+                            )
+
+                        raise CloudAPIError(
+                            f"HTTP status: {response.status_code}"
+        )
 
             except requests.exceptions.RequestException as error:
 
@@ -301,6 +335,17 @@ class CommercialElectricAPI:
             )
 
 
+    def recover_authentication(self):
+        """Refresh credentials, or log in if the session cannot be renewed."""
+        with self._lock:
+            if self.is_authenticated:
+                try:
+                    self.refresh_tokens()
+                    return
+                except (AuthenticationError, CloudAPIError):
+                    _LOGGER.debug("Token refresh failed; attempting fresh login")
+            self.login()
+
     def get_homes(self) -> list[dict]:
         """Retrieve all homes associated with the account."""
 
@@ -357,9 +402,8 @@ class CommercialElectricAPI:
             )
 
         _LOGGER.debug(
-            "Discovered %d devices in home %s",
+            "Discovered %d devices",
             len(devices),
-            home_id,
         )
 
         return devices
@@ -429,7 +473,7 @@ class CommercialElectricAPI:
                 return device
 
         raise DeviceUnavailableError(
-            f"Device {device_id} was not found"
+            "Requested device was not found"
         )
 
 
