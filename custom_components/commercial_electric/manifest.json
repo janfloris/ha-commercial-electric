@@ -1,7 +1,7 @@
 {
     "domain": "commercial_electric",
     "name": "Commercial Electric",
-    "categories": ["switch"],
+    "categories": ["plugs_switches"],
     "codeowners": ["@janfloris"],
     "config_flow": true,
     "dependencies": [],
