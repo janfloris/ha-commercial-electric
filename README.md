@@ -142,9 +142,7 @@ The integration communicates with the vendor cloud service; it is not a local-on
 
 ## Development status
 
-The integration is in early development. The HPPA11SW has been manually tested for discovery, switching, physical button synchronization, signal strength reporting, device power interruptions, internet interruptions and authentication recovery.
-
-Automated testing and long-term reliability testing remain outstanding.
+The HPPA11SW has been manually tested for discovery, switching, physical button synchronisation, signal strength reporting, device power interruptions, internet interruptions and authentication recovery.
 
 ## Roadmap
 
@@ -156,7 +154,7 @@ Automated testing and long-term reliability testing remain outstanding.
 
 ## Reporting issues
 
-When reporting a problem, include your Home Assistant version, integration version, plug model, steps to reproduce the issue and relevant sanitized logs or diagnostics.
+When reporting a problem, include your Home Assistant version, integration version, plug model, steps to reproduce the issue and relevant sanitised logs or diagnostics.
 
 ## License
 
@@ -169,7 +167,7 @@ This is an independent, unofficial project and is not affiliated with, endorsed 
 
 The integration depends on an unofficial cloud protocol that may change without notice.
 
-### Installation via HACS (Recommended)
+## Installation via HACS (Recommended)
 
 1. Open HACS in Home Assistant.
 2. Click the three-dot menu in the top-right corner.
