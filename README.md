@@ -74,7 +74,7 @@ Home Assistant installs the integration's declared Python dependencies automatic
 
 ###  installation
 
-Install via Home Assistant Markerplace
+Install via Home Assistant Marketplace
 
 ## Entities
 
