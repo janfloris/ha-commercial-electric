@@ -72,10 +72,6 @@ config/
 
 Home Assistant installs the integration's declared Python dependencies automatically.
 
-###  installation
-
-Install via Home Assistant Marketplace
-
 ## Entities
 
 Each compatible device can expose the following entities:
@@ -152,9 +148,9 @@ Automated testing and long-term reliability testing remain outstanding.
 
 ## Roadmap
 
-- [ ] Complete security and resource lifecycle review.
-- [ ] Add automated tests.
-- [ ] Validate HACS compatibility.
+- [x] Complete security and resource lifecycle review.
+- [x] Add automated tests.
+- [x] Validate HACS compatibility.
 - [ ] Verify compatibility with additional SP1 devices.
 - [ ] Investigate local LAN control.
 
