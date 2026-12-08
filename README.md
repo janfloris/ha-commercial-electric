@@ -72,9 +72,9 @@ config/
 
 Home Assistant installs the integration's declared Python dependencies automatically.
 
-### HACS installation
+###  installation
 
-HACS support is planned but has not yet been verified. Use manual installation for now.
+Install via Home Assistant Markerplace
 
 ## Entities
 
